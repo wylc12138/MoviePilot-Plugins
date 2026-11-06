@@ -220,7 +220,7 @@ class LinkMonitorRemastered(_PluginBase):
     # 插件图标
     plugin_icon = "Linkace_C.png"
     # 插件版本
-    plugin_version = "2.2.4"
+    plugin_version = "2.2.5"
     # 插件作者
     plugin_author = "wylc12138"
     # 作者主页
@@ -455,6 +455,19 @@ class LinkMonitorRemastered(_PluginBase):
             return None
 
     @staticmethod
+    def _available_target_path(target_path: Path) -> Path:
+        """
+        在目标文件已存在时生成不覆盖原文件的文件名。
+        """
+        stem = target_path.stem
+        suffix = target_path.suffix
+        counter = 1
+        while target_path.exists():
+            target_path = target_path.with_name(f"{stem} ({counter}){suffix}")
+            counter += 1
+        return target_path
+
+    @staticmethod
     def _build_hardlink_index(target_path: Path) -> Set[Tuple[int, int]]:
         """
         构建目标目录树下所有文件的硬链接身份索引。
@@ -499,17 +512,20 @@ class LinkMonitorRemastered(_PluginBase):
                     return True, "目标已存在对应硬链接"
             except OSError:
                 pass
-            return True, "目标路径文件已存在"
+            new_path = LinkMonitorRemastered._available_target_path(new_path)
         else:
             # 创建目标目录
             if not new_path.parent.exists():
                 new_path.parent.mkdir(parents=True, exist_ok=True)
-            # 转移
-            if transfer_type == "copy":
-                code, errmsg = SystemUtils.copy(src_path, new_path)
-            else:
-                code, errmsg = SystemUtils.link(src_path, new_path)
-            return True if code == 0 else False, errmsg
+        # 创建目标目录
+        if not new_path.parent.exists():
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+        # 转移
+        if transfer_type == "copy":
+            code, errmsg = SystemUtils.copy(src_path, new_path)
+        else:
+            code, errmsg = SystemUtils.link(src_path, new_path)
+        return True if code == 0 else False, errmsg
 
     def __handle_file(self, event_path: str, mon_path: str,
                       existing_hardlink_index: Optional[Set[Tuple[int, int]]] = None):
@@ -923,7 +939,7 @@ class LinkMonitorRemastered(_PluginBase):
                                         'props': {
                                             'type': 'info',
                                             'variant': 'tonal',
-                                            'text': '跳过文件大小：填写后优先跳过小于该大小的文件，并忽略最小文件大小规则；最小文件大小：未填写跳过文件大小时，小于该大小的文件直接复制，其余硬链接；识别番号命名：开启后仅保留提取出的番号和原扩展名，无法提取番号时跳过该文件；仅保留一层目录：开启后目录名直接使用识别后的文件名（去除扩展名）。'
+                                            'text': '跳过文件大小：填写后优先跳过小于该大小的文件，并忽略最小文件大小规则；最小文件大小：未填写跳过文件大小时，小于该大小的文件直接复制，其余硬链接；识别番号命名：开启后仅保留提取出的番号和原扩展名，无法提取番号时跳过该文件；仅保留一层目录：开启后目录名直接使用识别后的文件名（去除扩展名），同名文件自动改为「文件名 (1).扩展名」避免覆盖。'
                                         }
                                     }
                                 ]
