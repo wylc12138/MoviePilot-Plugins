@@ -27,6 +27,12 @@ _CODE_PATTERN = re.compile(
     r"(?![A-Za-z0-9])"
 )
 
+_VIDEO_EXTENSIONS = {
+    ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".mov",
+    ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg",
+    ".rmvb", ".rm", ".vob", ".iso"
+}
+
 
 def _has_suffix_in(file_path: Path, extensions: List[str]) -> bool:
     """
@@ -42,6 +48,13 @@ def _is_download_tmp_file(file_path: Path) -> bool:
     判断文件是否为下载器尚未完成的临时文件。
     """
     return _has_suffix_in(file_path, settings.DOWNLOAD_TMPEXT)
+
+
+def _is_video_file(file_path: Path) -> bool:
+    """
+    判断文件是否为视频文件或 ISO 原盘。
+    """
+    return file_path.suffix.casefold() in _VIDEO_EXTENSIONS
 
 
 def _extract_code(file_path: Path) -> Optional[str]:
@@ -216,11 +229,11 @@ class LinkMonitorRemastered(_PluginBase):
     # 插件名称
     plugin_name = "实时硬链接重制版"
     # 插件描述
-    plugin_desc = "监控目录文件变化，按原文件名硬链接，支持跳过小文件、识别番号重命名和仅保留一层目录。"
+    plugin_desc = "监控目录文件变化，按原文件名硬链接，支持跳过小文件、识别番号重命名和仅保留一层目录，番号重命名仅处理视频文件。"
     # 插件图标
     plugin_icon = "Linkace_C.png"
     # 插件版本
-    plugin_version = "2.2.5"
+    plugin_version = "2.3.0"
     # 插件作者
     plugin_author = "wylc12138"
     # 作者主页
@@ -541,6 +554,7 @@ class LinkMonitorRemastered(_PluginBase):
                 return
             if _is_download_tmp_file(file_path):
                 return
+            is_video = _is_video_file(file_path)
             # 全程加锁
             with lock:
 
@@ -585,12 +599,13 @@ class LinkMonitorRemastered(_PluginBase):
 
                 # 识别番号重命名，无法提取番号时跳过该文件
                 new_name = None
-                if self._rename_code:
+                if self._rename_code and is_video:
                     code = _extract_code(file_path)
                     if not code:
                         logger.info(f"{event_path} 无法识别番号，跳过硬链接")
                         return
                     new_name = f"{code}{file_path.suffix}"
+                flatten_dirs = self._flatten_dirs and is_video
 
                 # 查询转移目的目录
                 target: Path = self._dirconf.get(mon_path)
@@ -611,7 +626,7 @@ class LinkMonitorRemastered(_PluginBase):
                                 src_path=file_path,
                                 mon_path=mon_path,
                                 new_name=new_name,
-                                flatten_dirs=self._flatten_dirs
+                                flatten_dirs=flatten_dirs
                             )
                             if target_file.exists() and file_path.samefile(target_file):
                                 logger.info(f"{target_name} 已存在对应硬链接，跳过")
@@ -623,7 +638,7 @@ class LinkMonitorRemastered(_PluginBase):
                 state, errmsg = self._link_file(src_path=file_path, mon_path=mon_path,
                                                 target_path=target, transfer_type=_transfer_type,
                                                 new_name=new_name,
-                                                flatten_dirs=self._flatten_dirs)
+                                                flatten_dirs=flatten_dirs)
 
                 if not state:
                     # 转移失败
@@ -939,7 +954,7 @@ class LinkMonitorRemastered(_PluginBase):
                                         'props': {
                                             'type': 'info',
                                             'variant': 'tonal',
-                                            'text': '跳过文件大小：填写后优先跳过小于该大小的文件，并忽略最小文件大小规则；最小文件大小：未填写跳过文件大小时，小于该大小的文件直接复制，其余硬链接；识别番号命名：开启后仅保留提取出的番号和原扩展名，无法提取番号时跳过该文件；仅保留一层目录：开启后目录名直接使用识别后的文件名（去除扩展名），同名文件自动改为「文件名 (1).扩展名」避免覆盖。'
+                                            'text': '跳过文件大小：填写后优先跳过小于该大小的文件，并忽略最小文件大小规则；最小文件大小：未填写跳过文件大小时，小于该大小的文件直接复制，其余硬链接；识别番号命名：仅对视频文件及 ISO 原盘生效，开启后仅保留提取出的番号和原扩展名，无法提取番号时跳过该文件；仅保留一层目录：开启后目录名直接使用识别后的文件名（去除扩展名），同名文件自动改为「文件名 (1).扩展名」避免覆盖。'
                                         }
                                     }
                                 ]
